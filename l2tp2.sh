@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
-SCRIPT_VERSION='2026.11.16-nat1'
+SCRIPT_VERSION='2026.11.29-compat1'
 PPP_KERNEL='6.1.0-54-cloud-amd64'
 PPP_DEBIAN_VERSION='6.1.190-1'
 fail() {
@@ -631,12 +631,40 @@ UNIT
 plan_endpoints() {
     STEP='检查本机入口 IPv4 与独立地址池'
     python3 - "$1" <<'PYPLAN'
-import ipaddress, json, subprocess, sys
+import ipaddress, json, re, subprocess, sys
 def read_ip(*args):
-    return json.loads(subprocess.check_output(['ip', '-j', '-4', *args], text=True))
+    try:
+        return json.loads(subprocess.check_output(['ip', '-j', '-4', *args],
+                                                  universal_newlines=True, stderr=subprocess.DEVNULL))
+    except subprocess.CalledProcessError:
+        # CentOS 7 iproute predates JSON output.
+        output = subprocess.check_output(['ip', '-o', '-4', *args], universal_newlines=True)
+        records = []
+        for line in output.splitlines():
+            if args[0] == 'addr':
+                match = re.match(r'^\d+:\s+(\S+)\s+inet\s+(\S+)', line)
+                if not match:
+                    continue
+                address = ipaddress.IPv4Interface(match.group(2))
+                scope = re.search(r'\bscope\s+(\S+)', line)
+                records.append(dict(ifname=match.group(1).split('@')[0], addr_info=[
+                    dict(local=str(address.ip), prefixlen=address.network.prefixlen,
+                         scope=scope.group(1) if scope else '')]))
+            else:
+                fields = line.split()
+                if not fields:
+                    continue
+                destination = fields[1] if fields[0] in ('blackhole', 'unreachable', 'prohibit', 'throw') else fields[0]
+                record = dict(dst=destination)
+                for key, name in [('dev', 'dev'), ('src', 'prefsrc'), ('via', 'gateway')]:
+                    if key in fields:
+                        record[name] = fields[fields.index(key) + 1]
+                records.append(record)
+        return records
 try:
     base = ipaddress.IPv4Network(sys.argv[1] + '.0/24')
-    if not base.is_private or not any(base.subnet_of(ipaddress.ip_network(n)) for n in
+    if not base.is_private or not any(base.network_address in ipaddress.ip_network(n) and
+                                    base.broadcast_address in ipaddress.ip_network(n) for n in
                                     ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']):
         raise ValueError('地址池必须位于 RFC1918 私网')
     addresses = read_ip('addr', 'show')
@@ -681,7 +709,8 @@ try:
     for i, ip in enumerate(sorted(endpoints, key=ipaddress.IPv4Address)):
         prefix = '.'.join(octets[:2] + [str((int(octets[2]) + i) % 256)])
         subnet = ipaddress.IPv4Network(prefix + '.0/24')
-        if not subnet.is_private or not any(subnet.subnet_of(ipaddress.ip_network(n)) for n in
+        if not subnet.is_private or not any(subnet.network_address in ipaddress.ip_network(n) and
+                                          subnet.broadcast_address in ipaddress.ip_network(n) for n in
                                           ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']):
             raise ValueError('生成的地址池越出 RFC1918 私网')
         if any(subnet.overlaps(existing) for existing in occupied):
@@ -785,7 +814,7 @@ def rule(record, forward=False):
 def ipt(action, record, forward=False):
     table, chain = ('filter', 'L2TP_PURE_SESSION') if forward else ('nat', 'L2TP_PURE_SNAT')
     return subprocess.run(['iptables', '-w', '-t', table, action, chain, *rule(record, forward)],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, universal_newlines=True)
 
 def cleanup(record):
     for forward in [True, False]:
@@ -831,13 +860,20 @@ def main(argv):
         start = process_start(pid)
         user = os.environ.get('PEERNAME', '')
         if not re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.@-]{0,63}', user): raise ValueError('无效账号')
-        mapping = {r[0]: r for line in MAP.read_text().splitlines() if (r := line.split())}
+        rows = [line.split() for line in MAP.read_text().splitlines() if line.strip()]
+        mapping = {row[0]: row for row in rows}
         if ingress not in mapping or local != mapping[ingress][2] or ipaddress.IPv4Address(remote) not in ipaddress.IPv4Network(mapping[ingress][1]):
             raise ValueError('隧道地址不属于入口地址池')
         egress = resolve(user, ingress)
         if egress not in mapping: raise ValueError('固定出口 IP 已不在当前入口映射中')
-        addresses = json.loads(subprocess.check_output(['ip', '-j', '-4', 'addr', 'show'], text=True))
-        if egress not in {a['local'] for d in addresses for a in d.get('addr_info', [])}:
+        try:
+            addresses = json.loads(subprocess.check_output(['ip', '-j', '-4', 'addr', 'show'],
+                                   universal_newlines=True, stderr=subprocess.DEVNULL))
+            local_addresses = {a['local'] for d in addresses for a in d.get('addr_info', [])}
+        except subprocess.CalledProcessError:
+            output = subprocess.check_output(['ip', '-o', '-4', 'addr', 'show'], universal_newlines=True)
+            local_addresses = set(re.findall(r'\binet\s+([0-9.]+)/', output))
+        if egress not in local_addresses:
             raise ValueError('固定出口 IP 不在本机网卡上')
         # Interface reuse or interrupted hooks must not retain an old source mapping.
         if record:
@@ -925,8 +961,13 @@ def identity(pid):
         return (directory / 'stat').read_text().rsplit(')', 1)[1].split()[19]
     except (OSError, IndexError): return None
 def scan():
-    return {int(p.name): token for p in proc.iterdir()
-            if p.name.isdigit() and (token := identity(int(p.name))) is not None}
+    result = {}
+    for p in proc.iterdir():
+        if p.name.isdigit():
+            token = identity(int(p.name))
+            if token is not None:
+                result[int(p.name)] = token
+    return result
 targets = scan()
 for sig, timeout in [(signal.SIGTERM, 6), (signal.SIGKILL, 2)]:
     for pid, token in targets.items():
@@ -1058,7 +1099,9 @@ def prompt(label, secret=False):
 
 def password(args):
     if args.password_file:
-        value = pathlib.Path(args.password_file).read_text(encoding='utf-8').removesuffix('\n').removesuffix('\r')
+        value = pathlib.Path(args.password_file).read_text(encoding='utf-8')
+        if value.endswith('\n'): value = value[:-1]
+        if value.endswith('\r'): value = value[:-1]
     else:
         value = args.password if args.password is not None else prompt('密码（不回显）: ', True)
     return valid_password(value)
@@ -1167,7 +1210,7 @@ def main(argv):
             print(f'已导出 {len(records)} 个账号' + ('（包含密码，请妥善保管）' if args.with_passwords else '（不含密码）'))
             return
         replacements, additions, targets = {}, [], []
-        action = args.action.removeprefix('batch-')
+        action = args.action[6:] if args.action.startswith('batch-') else args.action
         if action == 'import':
             if not args.file: raise ValueError('导入需要 --file PATH')
             imported = {}

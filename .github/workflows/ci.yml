@@ -6,6 +6,13 @@ on:
 permissions:
   contents: read
 jobs:
+  python36:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Verify embedded Python and legacy address planning on Python 3.6
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src python:3.6-slim python tests/python36_smoke.py
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

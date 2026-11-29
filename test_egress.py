@@ -54,7 +54,22 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         pools = [line.split()[1] for line in out.splitlines()]
         self.assertEqual(len(set(pools)), 253)
-        self.assertTrue(all(ipaddress.ip_network(p).subnet_of(ipaddress.ip_network('192.168.0.0/16')) for p in pools))
+        self.assertTrue(all(ipaddress.ip_network(p).network_address in ipaddress.ip_network('192.168.0.0/16') and
+                            ipaddress.ip_network(p).broadcast_address in ipaddress.ip_network('192.168.0.0/16') for p in pools))
+
+    def test_legacy_iproute_output(self):
+        def fake(cmd, **kwargs):
+            if '-j' in cmd:
+                raise subprocess.CalledProcessError(255, cmd)
+            if 'addr' in cmd:
+                return '2: eth1 inet 86.53.104.48/24 brd 86.53.104.255 scope global eth1\n'
+            if cmd[-1] == 'default':
+                return 'default via 86.53.104.1 dev eth1 src 86.53.104.48\n'
+            return '86.53.104.0/24 dev eth1 proto kernel scope link src 86.53.104.48\n'
+        out = io.StringIO()
+        with patch('subprocess.check_output', side_effect=fake), patch.object(sys, 'argv', ['plan', '192.168.18']), contextlib.redirect_stdout(out):
+            exec(compile(PLANNER, 'embedded-plan', 'exec'), {})
+        self.assertEqual(out.getvalue().split()[0], '86.53.104.48')
 
     def test_debian_primary_alias_and_secondary_25_addresses(self):
         extra = [{'ifname': 'enp4s0', 'addr_info': [

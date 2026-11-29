@@ -4,10 +4,10 @@ Ubuntu / Debian 纯 L2TP 服务及账号管理脚本。支持多个入口 IP、�
 
 ## 开始使用
 
-在服务器上以 root 下载并运行 [当前发布版 v2026.11.16-nat1](https://github.com/zhou1050/l2tp-ip-manager/releases/tag/v2026.11.16-nat1)：
+在服务器上以 root 下载并运行 [当前发布版 v2026.11.29-compat1](https://github.com/zhou1050/l2tp-ip-manager/releases/tag/v2026.11.29-compat1)：
 
 ```bash
-curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.11.16-nat1/sh.sh -o sh-nat1.sh &&
+curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.11.29-compat1/sh.sh -o sh-nat1.sh &&
 bash sh-nat1.sh install
 ```
 
