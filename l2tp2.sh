@@ -3,7 +3,8 @@
 set -Eeuo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
-SCRIPT_VERSION='2026.11.29-compat1'
+SCRIPT_VERSION='2026.12.02-sk5'
+PPP_RELEASE='v2026.11.29-compat1'
 PPP_KERNEL='6.1.0-54-cloud-amd64'
 PPP_DEBIAN_VERSION='6.1.190-1'
 fail() {
@@ -170,7 +171,7 @@ recover_ppp_modules() {
     local -a modules=(ppp_generic.ko ppp_async.ko)
     work=$(mktemp -d) || return 1
     artifact="ppp-$PPP_KERNEL-$PPP_DEBIAN_VERSION.tar.gz"
-    url="https://github.com/zhou1050/l2tp-ip-manager/releases/download/v$SCRIPT_VERSION/$artifact"
+    url="https://github.com/zhou1050/l2tp-ip-manager/releases/download/$PPP_RELEASE/$artifact"
     if ! command -v curl >/dev/null; then
         apt-get install -y --no-install-recommends curl ca-certificates || warn '无法安装下载工具。'
     fi
@@ -340,6 +341,7 @@ diagnose() {
 
 usage() {
     cat <<'HELP'
+SOCKS5: bash sh.sh sk5 user=aaa passwd=aaa port=11088
 Usage:
   bash l2tp2.sh install [--port 1701] [--username user] [--password 'secret']
                        [--count 10] [--max-connections 3] [--ip-range 192.168.18]
@@ -1452,6 +1454,139 @@ management_menu() {
         if bash "${BASH_SOURCE[0]}" "${menu_args[@]}"; then :; else warn '操作未完成，请查看上方错误。'; fi
     done
 }
+install_sk5() (
+    local username='' password='' port=1080 arg binary uplink seen=' '
+    for arg in "$@"; do
+        local key=${arg%%=*}
+        [[ $arg == *=* && $seen != *" $key "* ]] || fail '参数格式错误或重复。'
+        seen+="$key "
+        case $key in
+            user) username=${arg#*=};;
+            passwd) password=${arg#*=};;
+            port) port=${arg#*=};;
+            *) fail '用法：sk5 user=账号 passwd=密码 port=端口';;
+        esac
+    done
+    [[ $username =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || fail '账号需为小写字母开头，最多 31 个小写字母、数字、_、-。'
+    valid_password "$password" || fail '需要非空密码，不能包含换行或 TAB。'
+    ((${#password} <= 255)) || fail '密码最多 255 字节。'
+    [[ $port =~ ^[0-9]{1,5}$ ]] && ((10#$port >= 1 && 10#$port <= 65535)) || fail '端口必须为 1–65535。'
+    port=$((10#$port))
+    require_linux
+    STEP='安装 SOCKS5'
+    local directory=/etc/l2tp-sk5 unit="l2tp-sk5-$username.service"
+    local created=0 old_port='' old_hash='' work
+    if getent passwd "$username" >/dev/null; then
+        [[ $(getent passwd "$username" | cut -d: -f5) == 'l2tp-ip-manager SOCKS5' && -f $directory/$username.conf ]] ||
+            fail '该用户名已被其他系统账号使用，请换一个 SOCKS5 用户名。'
+        old_hash=$(getent shadow "$username" | cut -d: -f2)
+        old_port=$(sed -n 's/^internal: 0.0.0.0 port = //p' "$directory/$username.conf")
+    fi
+    if [[ $port != "$old_port" ]] && ss -H -ltn | awk -v p="$port" '$4 ~ (":" p "$") {found=1} END {exit !found}'; then
+        fail "TCP $port 已被占用。"
+    fi
+    if command -v apt-get >/dev/null; then
+        apt_refresh
+        apt-get install -y dante-server iptables iproute2 passwd
+    elif command -v dnf >/dev/null; then
+        dnf install -y epel-release
+        dnf install -y dante-server iptables iproute shadow-utils
+    elif command -v yum >/dev/null; then
+        yum install -y epel-release
+        yum install -y dante-server iptables iproute shadow-utils
+    else fail '需要 apt-get、dnf 或 yum。'; fi
+    binary=$(command -v danted || command -v sockd) || fail '未找到 Dante 服务程序。'
+    check_firewall_support
+    uplink=$(ip -4 route show default | awk '/ dev / {for(i=1;i<=NF;i++) if($i=="dev") print $(i+1)}')
+    [[ $uplink =~ ^[a-zA-Z0-9_.:-]+$ ]] || fail '需要唯一的默认 IPv4 出口网卡。'
+    work=$(mktemp -d)
+    mkdir -p "$directory"
+    chmod 700 "$directory"
+    [[ ! -f $directory/$username.conf ]] || cp -a "$directory/$username.conf" "$work/previous.conf"
+    [[ ! -f /etc/systemd/system/$unit ]] || cp -a "/etc/systemd/system/$unit" "$work/previous.service"
+    rollback_sk5() {
+        local rc=$?
+        trap - ERR
+        systemctl stop "$unit" >/dev/null 2>&1 || true
+        iptables -w -D INPUT -p tcp --dport "$port" -m comment --comment "l2tp-sk5:$username" -j ACCEPT 2>/dev/null || true
+        if [[ -f $work/previous.conf ]]; then
+            cp -a "$work/previous.conf" "$directory/$username.conf"
+            printf '%s:%s\n' "$username" "$old_hash" | chpasswd -e
+        else rm -f "$directory/$username.conf"; fi
+        if [[ -f $work/previous.service ]]; then
+            cp -a "$work/previous.service" "/etc/systemd/system/$unit"
+            systemctl daemon-reload
+            systemctl restart "$unit" || true
+        else
+            systemctl disable "$unit" >/dev/null 2>&1 || true
+            rm -f "/etc/systemd/system/$unit"
+            systemctl daemon-reload
+        fi
+        if ((created)); then userdel "$username" || true; fi
+        rm -rf -- "$work"
+        echo '[停止] SOCKS5 配置失败，已尝试恢复原配置。' >&2
+        exit "$rc"
+    }
+    trap rollback_sk5 ERR
+    if ! getent passwd "$username" >/dev/null; then
+        useradd -M -s /sbin/nologin -c 'l2tp-ip-manager SOCKS5' "$username"
+        created=1
+    fi
+    cat > "$work/new.conf" <<EOF
+logoutput: stderr
+internal: 0.0.0.0 port = $port
+external: $uplink
+user.privileged: root
+user.notprivileged: nobody
+clientmethod: none
+socksmethod: username
+client pass {
+    from: 0.0.0.0/0 to: 0.0.0.0/0
+}
+socks pass {
+    from: 0.0.0.0/0 to: 0.0.0.0/0
+    command: connect
+    socksmethod: username
+    user: $username
+    log: error
+}
+EOF
+    "$binary" -V -f "$work/new.conf"
+    printf '%s:%s\n' "$username" "$password" | chpasswd
+    install -m 600 "$work/new.conf" "$directory/$username.conf"
+    cat > "/etc/systemd/system/$unit" <<EOF
+[Unit]
+Description=SOCKS5 proxy for $username
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStartPre=/bin/sh -c 'iptables -w -C INPUT -p tcp --dport $port -m comment --comment l2tp-sk5:$username -j ACCEPT 2>/dev/null || iptables -w -I INPUT 1 -p tcp --dport $port -m comment --comment l2tp-sk5:$username -j ACCEPT'
+ExecStart=$binary -f $directory/$username.conf
+ExecStopPost=-/usr/sbin/iptables -w -D INPUT -p tcp --dport $port -m comment --comment l2tp-sk5:$username -j ACCEPT
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload
+    systemctl enable "$unit"
+    systemctl restart "$unit"
+    sleep 1
+    systemctl is-active --quiet "$unit"
+    ss -H -ltn | awk -v p="$port" '$4 ~ (":" p "$") {found=1} END {exit !found}'
+    if [[ -n $old_port && $old_port != "$port" ]]; then
+        iptables -w -D INPUT -p tcp --dport "$old_port" -m comment --comment "l2tp-sk5:$username" -j ACCEPT 2>/dev/null || true
+    fi
+    trap - ERR
+    rm -rf -- "$work"
+    printf 'SOCKS5 已启动：账号=%s；TCP 端口=%s；服务=%s\n' "$username" "$port" "$unit"
+    echo '已开启开机启动和进程异常退出自动重启。请在云防火墙放行对应 TCP 端口。'
+)
+
 # Allow sourcing functions for isolated validation.
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
 case ${1:-install} in
@@ -1460,7 +1595,7 @@ case ${1:-install} in
 esac
 [[ $EUID -eq 0 ]] || fail 'Run as root (sudo bash l2tp2.sh).'
 case ${1:-install} in
-    install|egress|uninstall|limit|account|accounts|-a|--add|-d|--del|-m|--mod)
+    install|egress|uninstall|limit|account|accounts|sk5|-a|--add|-d|--del|-m|--mod)
         mkdir -p /run/lock
         exec 8>/run/lock/l2tp-pure-admin.lock
         flock -x 8
@@ -1468,6 +1603,7 @@ case ${1:-install} in
 esac
 case ${1:-install} in
     log) shift; show_logs "$@";;
+    sk5) shift; install_sk5 "$@";;
     egress) migrate_egress;;
     check|--check) diagnose;;
     kernel|--install-kernel) kernel_install;;

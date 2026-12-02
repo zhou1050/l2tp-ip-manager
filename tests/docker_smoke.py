@@ -64,6 +64,52 @@ def run(distro):
         report['unit_tests'] = suite.stderr
         observer_code = "from http.server import BaseHTTPRequestHandler,HTTPServer\nclass Handler(BaseHTTPRequestHandler):\n def do_GET(self):\n  data=self.client_address[0].encode();self.send_response(200);self.end_headers();self.wfile.write(data)\nHTTPServer(('0.0.0.0',18080),Handler).serve_forever()"
         background(observer, 'exec python3 -c ' + shlex.quote(observer_code))
+        # Exercise the public SOCKS5 entry point while L2TP remains installed.
+        sk5 = 'bash /src/l2tp2.sh sk5 user=sk5fixture passwd=fixture-password port=11088'
+        shell(server, sk5)
+        def proxy_request(password='fixture-password', port=11088, check=True):
+            return shell(client,
+                         f"curl --fail --silent --show-error --max-time 10 --noproxy '' "
+                         f"--proxy socks5h://{server_ip}:{port} "
+                         f"--proxy-user sk5fixture:{password} http://{observer_ip}:18080/",
+                         check=check)
+        if proxy_request().stdout.strip() not in (server_ip, '118.107.221.60', '118.107.221.61'):
+            raise AssertionError('SOCKS5 proxy did not reach the observer through the server')
+        if proxy_request('wrong-password', check=False).returncode == 0:
+            raise AssertionError('SOCKS5 accepted an incorrect password')
+        anonymous = shell(client,
+                          f"curl --fail --silent --max-time 5 --noproxy '' --proxy socks5h://{server_ip}:11088 http://{observer_ip}:18080/",
+                          check=False)
+        if anonymous.returncode == 0:
+            raise AssertionError('SOCKS5 accepted an anonymous connection')
+        if shell(server, 'bash /src/l2tp2.sh sk5 user=root passwd=fixture-password port=11089', check=False).returncode == 0:
+            raise AssertionError('SOCKS5 modified an existing system account')
+        shell(server, sk5)
+        proxy_request()
+        rules = shell(server, 'iptables -S INPUT').stdout
+        if rules.count('--comment l2tp-sk5:sk5fixture') != 1:
+            raise AssertionError('Repeated SOCKS5 installation duplicated firewall rules')
+        shell(server, 'systemctl is-enabled l2tp-sk5-sk5fixture.service')
+        old_pid = shell(server, 'systemctl show -p MainPID --value l2tp-sk5-sk5fixture.service').stdout.strip()
+        shell(server, 'systemctl kill --kill-who=main --signal=KILL l2tp-sk5-sk5fixture.service')
+        for _ in range(100):
+            new_pid = shell(server, 'systemctl show -p MainPID --value l2tp-sk5-sk5fixture.service').stdout.strip()
+            if new_pid not in ('0', old_pid) and proxy_request(check=False).returncode == 0:
+                break
+            time.sleep(.1)
+        else:
+            raise AssertionError('SOCKS5 process did not recover after being killed')
+        shell(server, 'bash /src/l2tp2.sh sk5 user=sk5fixture passwd=updated-password port=11089')
+        proxy_request('updated-password', 11089)
+        if proxy_request('fixture-password', 11089, check=False).returncode == 0:
+            raise AssertionError('SOCKS5 accepted the previous password')
+        if shell(server, "ss -H -ltn | grep ':11088'", check=False).stdout:
+            raise AssertionError('SOCKS5 retained its old listener')
+        if '--dport 11088' in shell(server, 'iptables -S INPUT').stdout:
+            raise AssertionError('SOCKS5 retained its old firewall rule')
+        report['checks'].append({'socks5_authenticated_http': 'passed', 'wrong_password_and_anonymous_rejected': True,
+                                 'repeat_install_and_port_password_update': 'passed',
+                                 'systemd_enabled_and_crash_recovery': 'passed'})
         lacs = [('a', '118.107.221.61', 'fixed60'), ('b', '118.107.221.60', 'fixed60'),
                 ('c', '118.107.221.61', 'unbound'), ('d', '118.107.221.60', 'fixed61')]
         config = '[global]\nport = 1702\nforce userspace = yes\n'
