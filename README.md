@@ -50,6 +50,18 @@ Debian 12 的 6.1.0-54-cloud-amd64（Debian 6.1.190-1）缺少 PPP 模块时，�
 
 ## 已安装 L2TP 的更新与管理
 
+### 增加拨号端口区间
+
+已安装 L2TP 后，使用当前仓库脚本执行：
+
+~~~bash
+set +o history; unset HISTFILE; curl -fL https://raw.githubusercontent.com/zhou1050/l2tp-ip-manager/main/sh.sh -o sh.sh && bash sh.sh ports 9000-9200
+~~~
+
+区间起点必须等于当前 L2TP 监听端口。命令将区间流量转到该服务，保留账号和并发上限，并通过 systemd 开机加载。云防火墙需放行完整 UDP 区间。再次执行可调整区间；单端口可写 9000-9000。多个入口仍分别映射到各自地址。卸载 L2TP 时清理区间规则。
+
+RouterOS 多条连接共用同一公网出口时，可为各条连接启用 Random Source Port。服务器端口区间与账号同时在线上限分别配置。
+
 上传或下载新版脚本后，保留账号密码更新入口出口映射：
 
 ~~~bash

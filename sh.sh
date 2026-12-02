@@ -611,6 +611,9 @@ while iptables -w -t nat -C POSTROUTING -j L2TP_PURE_NAT 2>/dev/null; do
     iptables -w -t nat -D POSTROUTING -j L2TP_PURE_NAT
 done
 iptables -w -t nat -I POSTROUTING 1 -j L2TP_PURE_NAT
+if [[ -f /etc/l2tp-port-range.conf && -x /usr/local/libexec/l2tp-port-range ]]; then
+    /usr/local/libexec/l2tp-port-range
+fi
 
 FW
     chmod 700 /usr/local/libexec/l2tp-firewall
