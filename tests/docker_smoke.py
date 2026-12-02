@@ -55,6 +55,8 @@ def run(distro):
         for _ in range(30):
             if shell(server, 'test -d /run/systemd/system', check=False).returncode == 0: break
             time.sleep(.1)
+        # SOCKS5 must also install before any L2TP configuration exists.
+        shell(server, 'bash /src/l2tp2.sh sk5 user=sk5fixture passwd=fixture-password port=11088')
         setup = shell(server, 'bash /src/tests/linux_setup.sh')
         report['setup'] = setup.stdout
         report['packages'] = shell(server, "dpkg-query -W -f='${Package} ${Version}\n' ppp xl2tpd iptables python3 systemd conntrack").stdout

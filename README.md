@@ -4,10 +4,10 @@ Ubuntu / Debian 纯 L2TP 服务及账号管理脚本。支持多个入口 IP、�
 
 ## 开始使用
 
-在服务器上以 root 下载并运行 [当前发布版 v2026.11.29-compat1](https://github.com/zhou1050/l2tp-ip-manager/releases/tag/v2026.11.29-compat1)：
+在服务器上以 root 下载并运行 [当前发布版 v2026.12.02-sk5](https://github.com/zhou1050/l2tp-ip-manager/releases/tag/v2026.12.02-sk5)：
 
 ```bash
-curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.11.29-compat1/sh.sh -o sh-nat1.sh &&
+curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.12.02-sk5/sh.sh -o sh-nat1.sh &&
 bash sh-nat1.sh install
 ```
 
@@ -20,6 +20,25 @@ bash sh-nat1.sh install
 安装和转发无需开启 BBR。
 
 需要关闭当前 SSH 会话的 Bash 历史保存时，先阅读使用说明中的「Bash 命令历史隐私」一节，其中说明了操作方法、清空历史的范围和共用 root 账号的限制。详见 [使用说明](使用说明.md#bash-命令历史隐私)。
+
+## 一键创建 SOCKS5
+
+使用 root 运行当前版本脚本：
+
+~~~bash
+bash sh.sh sk5 user=aaa passwd=aaa port=11088
+~~~
+
+SOCKS5 使用 Dante，独立于 L2TP 运行。创建的账号使用系统密码认证，登录 shell 为 nologin；已有其他系统账号重名时会停止。每个 SOCKS5 账号有独立端口和 systemd 服务，默认端口为 1080。重复指定同一账号可更新密码或端口。当前提供 IPv4 TCP CONNECT 代理，出网使用默认出口网卡。云防火墙需放行相应 TCP 端口。
+
+服务开机自动启动，进程异常退出后自动重启。例如账号 aaa：
+
+~~~bash
+systemctl status l2tp-sk5-aaa.service --no-pager
+journalctl -u l2tp-sk5-aaa.service -n 50 --no-pager
+~~~
+
+SOCKS5 用户名密码认证使用明文协议；命令中的密码也可能出现在 shell 历史和执行期间的进程参数中。关闭历史的方法见下方使用说明链接。SOCKS5 使用独立服务；L2TP 的账号命令和卸载命令仅管理 L2TP。
 
 ## 账号固定出口
 
