@@ -1454,6 +1454,29 @@ management_menu() {
         if bash "${BASH_SOURCE[0]}" "${menu_args[@]}"; then :; else warn '操作未完成，请查看上方错误。'; fi
     done
 }
+build_sk5_server() (
+    set -e
+    local work
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    if command -v apt-get >/dev/null; then
+        apt-get install -y build-essential curl ca-certificates libcrypt-dev
+    elif command -v dnf >/dev/null; then
+        dnf install -y gcc make curl ca-certificates glibc-devel libxcrypt-devel
+    else
+        yum install -y gcc make curl ca-certificates glibc-devel
+    fi
+    curl -fL --retry 2 --connect-timeout 15 --max-time 180 \
+        https://www.inet.no/dante/files/dante-1.4.4.tar.gz -o "$work/dante.tar.gz"
+    echo '1973c7732f1f9f0a4c0ccf2c1ce462c7c25060b25643ea90f9b98f53a813faec  '"$work/dante.tar.gz" | sha256sum -c -
+    tar -xzf "$work/dante.tar.gz" -C "$work"
+    cd "$work/dante-1.4.4"
+    ./configure --prefix=/usr/local/lib/l2tp-sk5 --without-libwrap --without-gssapi --without-upnp --without-pam
+    make -j2
+    install -d -m 755 /usr/local/lib/l2tp-sk5
+    install -m 755 sockd/sockd /usr/local/lib/l2tp-sk5/sockd
+)
+
 install_sk5() (
     local username='' password='' port=1080 arg binary uplink seen=' '
     for arg in "$@"; do
@@ -1487,15 +1510,26 @@ install_sk5() (
     fi
     if command -v apt-get >/dev/null; then
         apt_refresh
-        apt-get install -y dante-server iptables iproute2 passwd
+        apt-get install -y iptables iproute2 passwd
+        if ! command -v danted >/dev/null && [[ ! -x /usr/local/lib/l2tp-sk5/sockd ]]; then
+            if apt-cache show dante-server >/dev/null 2>&1 && apt-get install -y dante-server; then :
+            else build_sk5_server; fi
+        fi
     elif command -v dnf >/dev/null; then
         dnf install -y epel-release
-        dnf install -y dante-server iptables iproute shadow-utils
+        dnf install -y iptables iproute shadow-utils
+        if ! command -v sockd >/dev/null && [[ ! -x /usr/local/lib/l2tp-sk5/sockd ]]; then
+            if dnf install -y dante-server; then :; else build_sk5_server; fi
+        fi
     elif command -v yum >/dev/null; then
         yum install -y epel-release
-        yum install -y dante-server iptables iproute shadow-utils
+        yum install -y iptables iproute shadow-utils
+        if ! command -v sockd >/dev/null && [[ ! -x /usr/local/lib/l2tp-sk5/sockd ]]; then
+            if yum install -y dante-server; then :; else build_sk5_server; fi
+        fi
     else fail '需要 apt-get、dnf 或 yum。'; fi
-    binary=$(command -v danted || command -v sockd) || fail '未找到 Dante 服务程序。'
+    if [[ -x /usr/local/lib/l2tp-sk5/sockd ]]; then binary=/usr/local/lib/l2tp-sk5/sockd
+    else binary=$(command -v danted || command -v sockd) || fail '未找到 Dante 服务程序。'; fi
     check_firewall_support
     uplink=$(ip -4 route show default | awk '/ dev / {for(i=1;i<=NF;i++) if($i=="dev") print $(i+1)}')
     [[ $uplink =~ ^[a-zA-Z0-9_.:-]+$ ]] || fail '需要唯一的默认 IPv4 出口网卡。'
