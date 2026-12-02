@@ -87,8 +87,8 @@ def run(distro):
         shell(server, sk5)
         proxy_request()
         rules = shell(server, 'iptables -S INPUT').stdout
-        if rules.count('--comment l2tp-sk5:sk5fixture') != 1:
-            raise AssertionError('Repeated SOCKS5 installation duplicated firewall rules')
+        if rules.count('l2tp-sk5:sk5fixture') != 1:
+            raise AssertionError('Unexpected SOCKS5 firewall rules: ' + rules)
         shell(server, 'systemctl is-enabled l2tp-sk5-sk5fixture.service')
         old_pid = shell(server, 'systemctl show -p MainPID --value l2tp-sk5-sk5fixture.service').stdout.strip()
         shell(server, 'systemctl kill --kill-who=main --signal=KILL l2tp-sk5-sk5fixture.service')
