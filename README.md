@@ -23,11 +23,25 @@ bash sh.sh install
 
 ## 一键创建 SOCKS5
 
-使用 root 运行当前版本脚本：
+在服务器的 Bash 终端以 root 操作。需要关闭历史保存时，先单独执行这一行并按回车：
 
 ~~~bash
-bash sh.sh sk5 user=aaa passwd=aaa port=11088
+set +o history; unset HISTFILE
 ~~~
+
+随后下载发布版并部署：
+
+~~~bash
+curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.12.02-sk5/sh.sh -o sh.sh && bash sh.sh sk5 user=aaa passwd=aaa port=11088
+~~~
+
+也可合并为一行：
+
+~~~bash
+set +o history; unset HISTFILE; curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.12.02-sk5/sh.sh -o sh.sh && bash sh.sh sk5 user=aaa passwd=aaa port=11088
+~~~
+
+合并命令所在的整行可能在执行前已被 Bash 记录，包含示例中的密码。需要避免密码进入 Bash 历史时，采用上面的分两次执行方式。关闭历史仅对当前会话生效，已有历史仍保留；进程参数、系统日志及 SSH 客户端终端记录仍可能被其他有权限的人查看。
 
 SOCKS5 使用 Dante，独立于 L2TP 运行。创建的账号使用系统密码认证，登录 shell 为 nologin；已有其他系统账号重名时会停止。每个 SOCKS5 账号有独立端口和 systemd 服务，默认端口为 1080。重复指定同一账号可更新密码或端口。当前提供 IPv4 TCP CONNECT 代理，出网使用默认出口网卡。云防火墙需放行相应 TCP 端口。
 
