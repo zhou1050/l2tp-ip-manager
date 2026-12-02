@@ -1339,7 +1339,7 @@ uninstall_l2tp() {
     iptables -w -L -n >/dev/null || fail '无法访问防火墙，未开始卸载。'
     CONFIG_STARTED=1
     if ((keep == 0)); then accounts delete-all --disconnect; fi
-    for f in l2tp-endpoints.target l2tp-firewall.service xl2tpd.service; do
+    for f in l2tp-port-range.service l2tp-endpoints.target l2tp-firewall.service xl2tpd.service; do
         if systemctl cat "$f" >/dev/null 2>&1; then systemctl disable --now "$f"; fi
     done
     if [[ -r /etc/l2tp-endpoints.tsv ]]; then
@@ -1348,6 +1348,7 @@ uninstall_l2tp() {
             if systemctl cat "l2tp-endpoint@$ingress.service" >/dev/null 2>&1; then systemctl stop "l2tp-endpoint@$ingress.service"; fi
         done < /etc/l2tp-endpoints.tsv
     fi
+    rm -f /etc/systemd/system/l2tp-port-range.service /etc/l2tp-port-range.conf /usr/local/libexec/l2tp-port-range
     local table parent chain
     for table in filter nat; do
         if [[ $table == filter ]]; then
@@ -1454,6 +1455,65 @@ management_menu() {
         if bash "${BASH_SOURCE[0]}" "${menu_args[@]}"; then :; else warn '操作未完成，请查看上方错误。'; fi
     done
 }
+set_l2tp_ports() {
+    [[ $# == 1 && $1 =~ ^([0-9]{1,5})-([0-9]{1,5})$ ]] || fail '用法：ports 9000-9200'
+    local first=$((10#${BASH_REMATCH[1]})) last=$((10#${BASH_REMATCH[2]}))
+    ((first >= 1 && last <= 65535 && first <= last)) || fail '端口区间必须递增且位于 1–65535。'
+    [[ -f /etc/l2tp-pure.conf ]] || fail '请先安装 L2TP。'
+    source /etc/l2tp-pure.conf
+    ((first == PORT)) || fail "区间起点必须等于当前监听端口 $PORT。"
+    local socket
+    while read -r socket; do
+        socket=${socket##*:}
+        if [[ $socket =~ ^[0-9]+$ ]] && ((socket > first && socket <= last)); then
+            fail "区间内 UDP $socket 已被占用。"
+        fi
+    done < <(ss -H -uln | awk '{print $4}')
+    make_backup
+    [[ ! -f /etc/l2tp-port-range.conf ]] || cp -a /etc/l2tp-port-range.conf "$BACKUP/"
+    printf 'FIRST=%s\nLAST=%s\n' "$first" "$last" > /etc/l2tp-port-range.conf
+    cat > /usr/local/libexec/l2tp-port-range <<'PORTRANGE'
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+iptables -w -t nat -N L2TP_PURE_PORTS 2>/dev/null || true
+iptables -w -t nat -F L2TP_PURE_PORTS
+if [[ ${1:-} == stop ]]; then
+    while iptables -w -t nat -C PREROUTING -j L2TP_PURE_PORTS 2>/dev/null; do
+        iptables -w -t nat -D PREROUTING -j L2TP_PURE_PORTS
+    done
+    iptables -w -t nat -X L2TP_PURE_PORTS
+    exit 0
+fi
+source /etc/l2tp-port-range.conf
+while read -r ingress rest; do
+    iptables -w -t nat -A L2TP_PURE_PORTS -p udp -d "$ingress" --dport "$FIRST:$LAST" -j DNAT --to-destination "$ingress:$FIRST"
+done < /etc/l2tp-endpoints.tsv
+iptables -w -t nat -C PREROUTING -j L2TP_PURE_PORTS 2>/dev/null || iptables -w -t nat -I PREROUTING 1 -j L2TP_PURE_PORTS
+PORTRANGE
+    chmod 700 /usr/local/libexec/l2tp-port-range
+    cat > /etc/systemd/system/l2tp-port-range.service <<'RANGEUNIT'
+[Unit]
+Description=L2TP UDP port range
+After=network-online.target l2tp-firewall.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/l2tp-port-range
+ExecReload=/usr/local/libexec/l2tp-port-range
+ExecStop=/usr/local/libexec/l2tp-port-range stop
+
+[Install]
+WantedBy=multi-user.target
+RANGEUNIT
+    systemctl daemon-reload
+    systemctl enable l2tp-port-range.service
+    systemctl restart l2tp-port-range.service
+    echo "已启用 UDP $first–$last，统一转入 $PORT。云防火墙需放行完整区间。"
+}
+
 build_sk5_server() (
     set -e
     local work
@@ -1629,7 +1689,7 @@ case ${1:-install} in
 esac
 [[ $EUID -eq 0 ]] || fail 'Run as root (sudo bash l2tp2.sh).'
 case ${1:-install} in
-    install|egress|uninstall|limit|account|accounts|sk5|-a|--add|-d|--del|-m|--mod)
+    install|egress|uninstall|limit|account|accounts|sk5|ports|-a|--add|-d|--del|-m|--mod)
         mkdir -p /run/lock
         exec 8>/run/lock/l2tp-pure-admin.lock
         flock -x 8
@@ -1638,6 +1698,7 @@ esac
 case ${1:-install} in
     log) shift; show_logs "$@";;
     sk5) shift; install_sk5 "$@";;
+    ports) shift; set_l2tp_ports "$@";;
     egress) migrate_egress;;
     check|--check) diagnose;;
     kernel|--install-kernel) kernel_install;;

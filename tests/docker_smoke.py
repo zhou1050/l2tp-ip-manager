@@ -112,11 +112,20 @@ def run(distro):
         report['checks'].append({'socks5_authenticated_http': 'passed', 'wrong_password_and_anonymous_rejected': True,
                                  'repeat_install_and_port_password_update': 'passed',
                                  'systemd_enabled_and_crash_recovery': 'passed'})
+        shell(server, 'bash /src/l2tp2.sh ports 9000-9200')
+        shell(server, 'bash /src/l2tp2.sh ports 9000-9200')
+        shell(server, 'systemctl restart l2tp-port-range.service')
+        if shell(server, 'iptables -t nat -S PREROUTING').stdout.count('L2TP_PURE_PORTS') != 1:
+            raise AssertionError('Range configuration duplicated the jump rule')
+        if shell(server, 'bash /src/l2tp2.sh ports 9200-9000', check=False).returncode == 0:
+            raise AssertionError('Accepted reversed port range')
+        shell(server, 'systemctl is-enabled l2tp-port-range.service')
         lacs = [('a', '118.107.221.61', 'fixed60'), ('b', '118.107.221.60', 'fixed60'),
                 ('c', '118.107.221.61', 'unbound'), ('d', '118.107.221.60', 'fixed61')]
         config = '[global]\nport = 1702\nforce userspace = yes\n'
         for name, ingress, user in [*lacs, ('e', '118.107.221.61', 'fixed60'), ('nat', server_ip, 'natfixture')]:
-            config += f'\n[lac {name}]\nlns = {ingress}:9000\npppoptfile = /tmp/client-{name}.options\nredial = no\n'
+            port = {'b': 9001, 'd': 9200}.get(name, 9000)
+            config += f'\n[lac {name}]\nlns = {ingress}:{port}\npppoptfile = /tmp/client-{name}.options\nredial = no\n'
             options = f'noauth\nname {user}\npassword fixture-password\nrefuse-eap\nnoccp\nnoipv6\nmtu 1410\nmru 1410\nnodefaultroute\n'
             shell(client, 'printf %s ' + shlex.quote(options) + f' > /tmp/client-{name}.options')
         shell(client, 'mkdir -p /run/l2tp-client; printf %s ' + shlex.quote(config) + ' > /tmp/client.conf')
@@ -202,6 +211,8 @@ def run(distro):
         if None in peers or len(peers) != 4 or len(set(peers)) != 4:
             raise AssertionError('Concurrent PPP client addresses are not unique: ' + repr(peers))
         report['checks'].append({'concurrent_peer_addresses_unique': True, 'peer_addresses': peers})
+        report['checks'].append({'udp_range_9000_9001_9200_real_dial': 'passed',
+                                 'range_service_restart_and_repeat': 'passed'})
         # The same account is already connected twice (a and b). Third login must be rejected.
         shell(client, "printf 'c e\\n' > /run/l2tp-client/control")
         rejected = False
