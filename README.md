@@ -1,60 +1,76 @@
 # L2TP IP Manager
 
-Ubuntu / Debian 纯 L2TP 服务及账号管理脚本。支持多个入口 IP、账号固定公网出口、单账号并发限制和批量管理。
+在 Linux + systemd 上部署和管理 L2TP、SOCKS5。以 root 在服务器的 Bash 终端执行以下命令。
 
-## 开始使用
+## 选择部署方式
 
-在服务器上以 root 下载并运行 [当前发布版 v2026.12.02-sk5](https://github.com/zhou1050/l2tp-ip-manager/releases/tag/v2026.12.02-sk5)：
+| 服务 | 用途 | 云防火墙 |
+| --- | --- | --- |
+| SOCKS5 | 客户端填写代理 IP、端口、账号密码 | 放行所选 TCP 端口 |
+| L2TP | 客户端建立拨号连接 | 放行所选 UDP 端口，关闭客户端 IPsec |
 
-```bash
-curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.12.02-sk5/sh.sh -o sh.sh &&
-bash sh.sh install
-```
+当前发布版为 [v2026.12.02-sk5](https://github.com/zhou1050/l2tp-ip-manager/releases/tag/v2026.12.02-sk5)。首次部署选择下面对应的一条命令。
 
-在 Debian 12 的 `6.1.0-54-cloud-amd64`（Debian `6.1.190-1`）上，如果系统无法加载 PPP 模块，安装脚本会尝试从对应的 [GitHub Release](https://github.com/zhou1050/l2tp-ip-manager/releases) 下载并校验模块。下载或校验失败时，脚本用 Debian 软件源中同版本的内核头文件和源码在服务器上编译。模块安装后仍须通过 PPP 设备检查。
+## 部署 SOCKS5
 
-如果网卡只有私网 IPv4，且系统有唯一默认出口，脚本会使用该出口的首选私网源地址（或网卡上唯一的私网 IPv4）监听并执行 SNAT。使用云平台公网 IPv4 拨号时，公网地址需映射到该私网地址，云防火墙需允许配置的 UDP 拨号端口。此模式使用一个本机地址，上游平台决定客户端实际看到的公网出口。
-
-旧版安装保留账号升级使用 `bash sh.sh egress`，切换会断开现有拨号；`install` 会重建本脚本账号。
-
-安装和转发无需开启 BBR。
-
-需要关闭当前 SSH 会话的 Bash 历史保存时，先阅读使用说明中的「Bash 命令历史隐私」一节，其中说明了操作方法、清空历史的范围和共用 root 账号的限制。详见 [使用说明](使用说明.md#bash-命令历史隐私)。
-
-## 一键创建 SOCKS5
-
-在服务器的 Bash 终端以 root 操作。需要关闭历史保存时，先单独执行这一行并按回车：
-
-~~~bash
-set +o history; unset HISTFILE
-~~~
-
-随后下载发布版并部署：
-
-~~~bash
-curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.12.02-sk5/sh.sh -o sh.sh && bash sh.sh sk5 user=aaa passwd=aaa port=11088
-~~~
-
-也可合并为一行：
+下面创建账号 aaa、密码 aaa，监听 TCP 11088。请按需修改参数。
 
 ~~~bash
 set +o history; unset HISTFILE; curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.12.02-sk5/sh.sh -o sh.sh && bash sh.sh sk5 user=aaa passwd=aaa port=11088
 ~~~
 
-合并命令所在的整行可能在执行前已被 Bash 记录，包含示例中的密码。需要避免密码进入 Bash 历史时，采用上面的分两次执行方式。关闭历史仅对当前会话生效，已有历史仍保留；进程参数、系统日志及 SSH 客户端终端记录仍可能被其他有权限的人查看。
+客户端填写服务器公网 IPv4、11088 和账号密码。服务由 systemd 守护，开机自动启动、异常退出后自动重启。
 
-SOCKS5 使用 Dante，独立于 L2TP 运行。创建的账号使用系统密码认证，登录 shell 为 nologin；已有其他系统账号重名时会停止。每个 SOCKS5 账号有独立端口和 systemd 服务，默认端口为 1080。重复指定同一账号可更新密码或端口。当前提供 IPv4 TCP CONNECT 代理，出网使用默认出口网卡。云防火墙需放行相应 TCP 端口。
+已下载脚本时，创建或更新账号可直接执行：
 
-优先安装系统提供的 Dante 软件包；软件源未提供该包时，下载并校验官方 Dante 1.4.4 源码后在本机编译。已在 Debian 12/13、Ubuntu 22.04/24.04 完成实际代理访问及进程自动恢复测试。CentOS 完整安装仍需现场验证。
+~~~bash
+set +o history; unset HISTFILE; bash sh.sh sk5 user=aaa passwd=aaa port=11088
+~~~
 
-服务开机自动启动，进程异常退出后自动重启。例如账号 aaa：
+每个账号使用独立端口，省略 port 时默认 1080。重复指定同一账号会更新密码和端口。Dante 使用 nologin 系统账号认证，其他系统账号重名时停止。当前支持 IPv4 TCP CONNECT，出口使用默认网卡。优先使用发行版软件包，缺包时校验官方 Dante 1.4.4 源码并本机编译。
+
+检查服务和日志：
 
 ~~~bash
 systemctl status l2tp-sk5-aaa.service --no-pager
 journalctl -u l2tp-sk5-aaa.service -n 50 --no-pager
 ~~~
 
-SOCKS5 用户名密码认证使用明文协议；命令中的密码也可能出现在 shell 历史和执行期间的进程参数中。关闭历史的方法见下方使用说明链接。SOCKS5 使用独立服务；L2TP 的账号命令和卸载命令仅管理 L2TP。
+## 部署 L2TP
+
+首次部署运行以下命令，按提示填写 UDP 端口、账号、密码、数量和并发上限。地址池可保留默认 192.168.18。
+
+~~~bash
+set +o history; unset HISTFILE; curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.12.02-sk5/sh.sh -o sh.sh && bash sh.sh install
+~~~
+
+客户端使用服务器公网 IPv4 和配置的 UDP 端口。云平台映射公网地址到私网网卡时，脚本使用默认出口私网地址监听及 SNAT；最终公网出口由云平台映射决定。私网模式只选择一个本机入口。
+
+Debian 12 的 6.1.0-54-cloud-amd64（Debian 6.1.190-1）缺少 PPP 模块时，脚本先下载已验证模块包，失败则安装匹配源码和头文件本机编译。
+
+## 已安装 L2TP 的更新与管理
+
+上传或下载新版脚本后，保留账号密码更新入口出口映射：
+
+~~~bash
+set +o history; unset HISTFILE; bash sh.sh egress
+~~~
+
+映射更新会断开现有拨号，需要重连。install 会重建本脚本的 L2TP 账号。进入菜单、查看诊断和日志：
+
+~~~bash
+bash sh.sh menu
+bash sh.sh check
+bash sh.sh log
+~~~
+
+SOCKS5 使用独立账号和服务，L2TP 的 account、limit、uninstall 仅管理 L2TP。
+
+## 命令历史与验证范围
+
+部署命令统一附带 set +o history; unset HISTFILE，关闭当前 Bash 会话后续的历史记录及退出保存。整行命令可能在执行前已进入历史；需要避免其中的密码被记录时，先单独执行这两个设置并按回车，再执行部署命令。已有历史、进程参数、系统日志及终端记录仍可能被其他有权限的人查看。SOCKS5 用户名密码认证和纯 L2TP 均无传输加密。详见 [命令历史说明](使用说明.md#bash-命令历史隐私)。
+
+Debian 12/13、Ubuntu 22.04/24.04 已完成实际 SOCKS5 访问、错误认证拒绝、进程自动恢复以及 L2TP 共存测试。CentOS 完整部署、云平台公网映射和整机重启需现场验证。L2TP 转发无需专门开启 BBR。详见 [测试报告](TEST_REPORT.md) 和 [完整使用说明](使用说明.md)。
 
 ## 账号固定出口
 
