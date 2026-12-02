@@ -7,8 +7,8 @@ Ubuntu / Debian 纯 L2TP 服务及账号管理脚本。支持多个入口 IP、�
 在服务器上以 root 下载并运行 [当前发布版 v2026.12.02-sk5](https://github.com/zhou1050/l2tp-ip-manager/releases/tag/v2026.12.02-sk5)：
 
 ```bash
-curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.12.02-sk5/sh.sh -o sh-nat1.sh &&
-bash sh-nat1.sh install
+curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.12.02-sk5/sh.sh -o sh.sh &&
+bash sh.sh install
 ```
 
 在 Debian 12 的 `6.1.0-54-cloud-amd64`（Debian `6.1.190-1`）上，如果系统无法加载 PPP 模块，安装脚本会尝试从对应的 [GitHub Release](https://github.com/zhou1050/l2tp-ip-manager/releases) 下载并校验模块。下载或校验失败时，脚本用 Debian 软件源中同版本的内核头文件和源码在服务器上编译。模块安装后仍须通过 PPP 设备检查。
@@ -30,6 +30,8 @@ bash sh.sh sk5 user=aaa passwd=aaa port=11088
 ~~~
 
 SOCKS5 使用 Dante，独立于 L2TP 运行。创建的账号使用系统密码认证，登录 shell 为 nologin；已有其他系统账号重名时会停止。每个 SOCKS5 账号有独立端口和 systemd 服务，默认端口为 1080。重复指定同一账号可更新密码或端口。当前提供 IPv4 TCP CONNECT 代理，出网使用默认出口网卡。云防火墙需放行相应 TCP 端口。
+
+优先安装系统提供的 Dante 软件包；软件源未提供该包时，下载并校验官方 Dante 1.4.4 源码后在本机编译。已在 Debian 12/13、Ubuntu 22.04/24.04 完成实际代理访问及进程自动恢复测试。CentOS 完整安装仍需现场验证。
 
 服务开机自动启动，进程异常退出后自动重启。例如账号 aaa：
 
