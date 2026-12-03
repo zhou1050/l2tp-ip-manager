@@ -62,6 +62,8 @@ set +o history; unset HISTFILE; curl -fL https://raw.githubusercontent.com/zhou1
 
 RouterOS 多条连接共用同一公网出口时，可为各条连接启用 Random Source Port。服务器端口区间与账号同时在线上限分别配置。
 
+安装成功后自动设置 PPP 模块开机加载，每个 L2TP 入口服务启动前再次加载 PPP 驱动。云内核额外安装的模块与内核版本配套，升级内核后仍需确认驱动可用。诊断会提示检查随机源端口；连接跟踪的 Reply Src. Port 只说明回复方向映射，应结合回复字节计数判断是否实际收到数据。
+
 上传或下载新版脚本后，保留账号密码更新入口出口映射：
 
 ~~~bash

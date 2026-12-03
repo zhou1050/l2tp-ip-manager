@@ -227,6 +227,11 @@ ensure_ppp_device() {
         ppp_guidance
         fail 'PPP 基础设备可用，但无法确认 ppp_async 支持。xl2tpd 需要该驱动；请提供匹配内核模块后重试。'
     fi
+    mkdir -p /etc/modules-load.d
+    printf 'ppp_generic\nppp_async\n' > /etc/modules-load.d/l2tp-ppp.conf
+    if [[ $(uname -r) == *-cloud-* ]]; then
+        warn "PPP 当前已可用。模块与运行内核 $(uname -r) 配套；升级内核后需重新确认 PPP 支持。"
+    fi
 }
 check_firewall_support() {
     STEP='检查防火墙兼容性'
@@ -335,6 +340,8 @@ diagnose() {
         awk '$2=="l2tpd" {n++} END {printf "L2TP账号数量：%d\n", n}' /etc/ppp/chap-secrets
     fi
     echo '服务检查不能替代真实拨号。客户端关闭 IPsec；RouterOS 若不能指定目标端口，需要正确的端口转换。'
+    echo 'RouterOS 多条拨号共用公网出口时，请检查 Random Source Port（随机源端口）。'
+    echo '连接跟踪中的 Reply Src. Port 是回复方向的映射信息；是否收到回复请看回复字节计数。'
     echo "检查发现问题数：$problems"
     ((problems == 0))
 }
@@ -519,6 +526,7 @@ EOF
     echo "Password: supplied password. Backups: $backup"
     echo 'Each ingress IP has its own 253-address pool. Allow the chosen UDP port in any cloud firewall.'
     echo '客户端关闭 IPsec；不支持指定目标端口的 RouterOS 需要正确配置端口转换。'
+    echo 'RouterOS 多条拨号共用公网出口时，请启用 Random Source Port（随机源端口）。'
     echo '这里只验证了安装、PPP 设备与 UDP 监听，尚未验证真实拨号。用一个账号实测拨号、上网及第三条连接限制。'
     echo '已启用拨入 IP = SNAT 出口 IP；每个入口使用独立地址池，同账号多连接分别绑定。'
     echo '日志：bash 本脚本 log；诊断：bash 本脚本 check。实际公网出口请通过客户端拨号后验证。' 
@@ -768,6 +776,8 @@ PartOf=l2tp-endpoints.target
 Type=simple
 RuntimeDirectory=l2tp-endpoint-%i
 RuntimeDirectoryMode=0700
+ExecStartPre=/sbin/modprobe ppp_generic
+ExecStartPre=/sbin/modprobe ppp_async
 ExecStart=/usr/sbin/xl2tpd -D -l -c /etc/xl2tpd/endpoints/%i.conf -p /run/l2tp-endpoint-%i/pid -C /run/l2tp-endpoint-%i/control
 Restart=on-failure
 RestartSec=3
