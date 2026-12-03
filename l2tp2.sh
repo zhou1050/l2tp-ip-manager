@@ -776,8 +776,8 @@ PartOf=l2tp-endpoints.target
 Type=simple
 RuntimeDirectory=l2tp-endpoint-%i
 RuntimeDirectoryMode=0700
-ExecStartPre=/sbin/modprobe ppp_generic
-ExecStartPre=/sbin/modprobe ppp_async
+ExecStartPre=/bin/sh -c 'grep -qw ppp_generic /proc/modules || grep -qs "^CONFIG_PPP=y" /boot/config-$(uname -r) || /sbin/modprobe ppp_generic'
+ExecStartPre=/bin/sh -c 'grep -qw ppp_async /proc/modules || grep -qs "^CONFIG_PPP_ASYNC=y" /boot/config-$(uname -r) || /sbin/modprobe ppp_async'
 ExecStart=/usr/sbin/xl2tpd -D -l -c /etc/xl2tpd/endpoints/%i.conf -p /run/l2tp-endpoint-%i/pid -C /run/l2tp-endpoint-%i/control
 Restart=on-failure
 RestartSec=3

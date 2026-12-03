@@ -59,7 +59,7 @@ def run(distro):
         shell(server, 'bash /src/l2tp2.sh sk5 user=sk5fixture passwd=fixture-password port=11088')
         setup = shell(server, 'bash /src/tests/linux_setup.sh')
         shell(server, "grep -qx ppp_generic /etc/modules-load.d/l2tp-ppp.conf; grep -qx ppp_async /etc/modules-load.d/l2tp-ppp.conf")
-        shell(server, "systemctl cat l2tp-endpoint@.service | grep -F 'ExecStartPre=/sbin/modprobe ppp_generic'")
+        shell(server, "systemctl cat l2tp-endpoint@.service | grep -F '/sbin/modprobe ppp_generic'")
         report['setup'] = setup.stdout
         report['packages'] = shell(server, "dpkg-query -W -f='${Package} ${Version}\n' ppp xl2tpd iptables python3 systemd conntrack").stdout
         report['os'] = shell(server, 'cat /etc/os-release').stdout
