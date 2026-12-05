@@ -13,6 +13,7 @@ jobs:
       - name: Verify embedded Python and legacy address planning on Python 3.6
         run: |
           docker run --rm -v "$PWD:/src" -w /src python:3.6-slim python tests/python36_smoke.py
+          docker run --rm -v "$PWD:/src" -w /src python:3.6-slim python tests/tty_prompt.py
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

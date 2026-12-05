@@ -1100,10 +1100,11 @@ def valid_password(value):
 
 def prompt(label, secret=False):
     try:
-        with open('/dev/tty', 'r+') as tty:
+        with open('/dev/tty', 'w') as output:
             if secret:
-                return getpass.getpass(label, stream=tty)
-            tty.write(label); tty.flush()
+                return getpass.getpass(label, stream=output)
+            output.write(label); output.flush()
+        with open('/dev/tty', 'r') as tty:
             answer = tty.readline()
             if not answer: raise ValueError('输入中断')
             return answer.rstrip('\r\n')
