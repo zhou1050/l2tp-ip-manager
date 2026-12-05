@@ -106,6 +106,23 @@ try:
     expect('已处理 2 个账号')
     action(5, [('账号: ', 'ttyimport')])
     expect('已处理 1 个账号')
+    before = Path('/etc/ppp/chap-secrets').read_bytes()
+    action(13)
+    expect('账号和密码保留')
+    assert Path('/etc/ppp/chap-secrets').read_bytes() == before
+    action(14, [('输入 UNINSTALL 继续：', 'cancel')])
+    expect('选择：')
+    send('1')
+    for prompt, answer in [('UDP 拨号端口 [1701]: ', '99999'),
+                            ('账号或账号前缀 [user]: ', 'invalidfixture'),
+                            ('Password: ', 'install-fixture'),
+                            ('批量账号数量 [1]: ', '1'),
+                            ('单账号最大同时连接数 [1]: ', '1'),
+                            ('内网地址池前缀 [192.168.18]: ', '192.168.18')]:
+        expect(prompt)
+        send(answer)
+    expect('Port must be 1-65535.')
+    assert Path('/etc/ppp/chap-secrets').read_bytes() == before
     action('invalid')
     expect('无效选项')
     action(0)
