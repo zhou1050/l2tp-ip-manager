@@ -60,6 +60,7 @@ def run(distro):
         setup = shell(server, 'bash /src/tests/linux_setup.sh')
         shell(server, "grep -qx ppp_generic /etc/modules-load.d/l2tp-ppp.conf; grep -qx ppp_async /etc/modules-load.d/l2tp-ppp.conf")
         report['setup'] = setup.stdout
+        report['interactive_menu'] = shell(server, 'python3 /src/tests/menu_tty.py /src/l2tp2.sh').stdout
         report['packages'] = shell(server, "dpkg-query -W -f='${Package} ${Version}\n' ppp xl2tpd iptables python3 systemd conntrack").stdout
         report['os'] = shell(server, 'cat /etc/os-release').stdout
         # Run Python regressions under the distribution's own Python and Bash.
