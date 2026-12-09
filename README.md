@@ -50,6 +50,22 @@ Debian 12 的 6.1.0-54-cloud-amd64（Debian 6.1.190-1）缺少 PPP 模块时，�
 
 ## 已安装 L2TP 的更新与管理
 
+### 可选 TCP MSS 上限
+
+默认关闭。安装 L2TP 后，使用当前主分支脚本开启：
+
+~~~bash
+set +o history; unset HISTFILE; bash sh.sh mss 1100
+~~~
+
+对经过 PPP 接口双向转发的 TCP SYN（含 SYN-ACK），将 MSS 1101–65535 改为 1100，原本不超过 1100 的保持原值。现有 TCP 连接需重新建立后生效。规则通过 systemd 开机恢复，L2TP 卸载时清理。
+
+关闭：
+
+~~~bash
+set +o history; unset HISTFILE; bash sh.sh mss off
+~~~
+
 ### 增加拨号端口区间
 
 已安装 L2TP 后，使用当前仓库脚本执行：

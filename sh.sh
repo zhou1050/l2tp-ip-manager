@@ -622,6 +622,9 @@ iptables -w -t nat -I POSTROUTING 1 -j L2TP_PURE_NAT
 if [[ -f /etc/l2tp-port-range.conf && -x /usr/local/libexec/l2tp-port-range ]]; then
     /usr/local/libexec/l2tp-port-range
 fi
+if [[ -f /etc/l2tp-mss.conf && -x /usr/local/libexec/l2tp-mss ]]; then
+    /usr/local/libexec/l2tp-mss
+fi
 
 FW
     chmod 700 /usr/local/libexec/l2tp-firewall
@@ -1351,7 +1354,7 @@ uninstall_l2tp() {
     iptables -w -L -n >/dev/null || fail '无法访问防火墙，未开始卸载。'
     CONFIG_STARTED=1
     if ((keep == 0)); then accounts delete-all --disconnect; fi
-    for f in l2tp-port-range.service l2tp-endpoints.target l2tp-firewall.service xl2tpd.service; do
+    for f in l2tp-mss.service l2tp-port-range.service l2tp-endpoints.target l2tp-firewall.service xl2tpd.service; do
         if systemctl cat "$f" >/dev/null 2>&1; then systemctl disable --now "$f"; fi
     done
     if [[ -r /etc/l2tp-endpoints.tsv ]]; then
@@ -1361,6 +1364,7 @@ uninstall_l2tp() {
         done < /etc/l2tp-endpoints.tsv
     fi
     rm -f /etc/systemd/system/l2tp-port-range.service /etc/l2tp-port-range.conf /usr/local/libexec/l2tp-port-range
+    rm -f /etc/systemd/system/l2tp-mss.service /etc/l2tp-mss.conf /usr/local/libexec/l2tp-mss
     local table parent chain
     for table in filter nat; do
         if [[ $table == filter ]]; then
@@ -1467,6 +1471,71 @@ management_menu() {
         if bash "${BASH_SOURCE[0]}" "${menu_args[@]}"; then :; else warn '操作未完成，请查看上方错误。'; fi
     done
 }
+set_l2tp_mss() {
+    [[ $# == 1 && ( $1 == 1100 || $1 == off ) ]] || fail '用法：mss 1100 或 mss off'
+    require_linux
+    [[ -f /etc/l2tp-pure.conf ]] || fail '请先安装 L2TP。'
+    if [[ $1 == off ]]; then
+        if [[ -f /etc/systemd/system/l2tp-mss.service ]]; then
+            systemctl disable --now l2tp-mss.service
+        fi
+        rm -f /etc/systemd/system/l2tp-mss.service /etc/l2tp-mss.conf /usr/local/libexec/l2tp-mss
+        systemctl daemon-reload
+        echo '已关闭 PPP TCP MSS 上限。'
+        return
+    fi
+    check_firewall_support
+    # Verify target and match support before changing active rules.
+    iptables -w -t mangle -j TCPMSS -h >/dev/null
+    iptables -w -t mangle -m tcpmss -h >/dev/null
+    cat > /usr/local/libexec/l2tp-mss <<'MSS'
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+if [[ ${1:-} == stop ]]; then
+    while iptables -w -t mangle -C FORWARD -j L2TP_PURE_MSS 2>/dev/null; do
+        iptables -w -t mangle -D FORWARD -j L2TP_PURE_MSS
+    done
+    if iptables -w -t mangle -S L2TP_PURE_MSS >/dev/null 2>&1; then
+        iptables -w -t mangle -F L2TP_PURE_MSS
+        iptables -w -t mangle -X L2TP_PURE_MSS
+    fi
+    exit 0
+fi
+iptables -w -t mangle -N L2TP_PURE_MSS 2>/dev/null || true
+iptables -w -t mangle -F L2TP_PURE_MSS
+iptables -w -t mangle -A L2TP_PURE_MSS -i ppp+ -p tcp --tcp-flags SYN,RST SYN -m tcpmss --mss 1101:65535 -j TCPMSS --set-mss 1100
+iptables -w -t mangle -A L2TP_PURE_MSS -o ppp+ -p tcp --tcp-flags SYN,RST SYN -m tcpmss --mss 1101:65535 -j TCPMSS --set-mss 1100
+iptables -w -t mangle -C FORWARD -j L2TP_PURE_MSS 2>/dev/null || iptables -w -t mangle -I FORWARD 1 -j L2TP_PURE_MSS
+MSS
+    chmod 700 /usr/local/libexec/l2tp-mss
+    cat > /etc/systemd/system/l2tp-mss.service <<'MSSUNIT'
+[Unit]
+Description=Optional PPP TCP MSS limit
+After=network-online.target l2tp-firewall.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/l2tp-mss
+ExecReload=/usr/local/libexec/l2tp-mss
+ExecStop=/usr/local/libexec/l2tp-mss stop
+
+[Install]
+WantedBy=multi-user.target
+MSSUNIT
+    systemctl daemon-reload
+    systemctl enable l2tp-mss.service
+    if ! systemctl restart l2tp-mss.service; then
+        /usr/local/libexec/l2tp-mss stop || true
+        systemctl disable l2tp-mss.service || true
+        fail 'MSS 规则加载失败，请检查服务日志。'
+    fi
+    printf 'MSS=1100\n' > /etc/l2tp-mss.conf
+    echo '已开启 PPP 双向 TCP MSS 上限 1100，现有 TCP 连接需重新建立后生效。'
+}
+
 set_l2tp_ports() {
     [[ $# == 1 && $1 =~ ^([0-9]{1,5})-([0-9]{1,5})$ ]] || fail '用法：ports 9000-9200'
     local first=$((10#${BASH_REMATCH[1]})) last=$((10#${BASH_REMATCH[2]}))
@@ -1701,7 +1770,7 @@ case ${1:-install} in
 esac
 [[ $EUID -eq 0 ]] || fail 'Run as root (sudo bash l2tp2.sh).'
 case ${1:-install} in
-    install|egress|uninstall|limit|account|accounts|sk5|ports|-a|--add|-d|--del|-m|--mod)
+    install|egress|uninstall|limit|account|accounts|sk5|ports|mss|-a|--add|-d|--del|-m|--mod)
         mkdir -p /run/lock
         exec 8>/run/lock/l2tp-pure-admin.lock
         flock -x 8
@@ -1711,6 +1780,7 @@ case ${1:-install} in
     log) shift; show_logs "$@";;
     sk5) shift; install_sk5 "$@";;
     ports) shift; set_l2tp_ports "$@";;
+    mss) shift; set_l2tp_mss "$@";;
     egress) migrate_egress;;
     check|--check) diagnose;;
     kernel|--install-kernel) kernel_install;;

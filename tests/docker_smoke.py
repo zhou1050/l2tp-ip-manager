@@ -122,6 +122,18 @@ def run(distro):
         if shell(server, 'bash /src/l2tp2.sh ports 9200-9000', check=False).returncode == 0:
             raise AssertionError('Accepted reversed port range')
         shell(server, 'systemctl is-enabled l2tp-port-range.service')
+        shell(server, 'test ! -e /etc/l2tp-mss.conf')
+        shell(server, 'bash /src/l2tp2.sh mss 1100')
+        shell(server, 'bash /src/l2tp2.sh mss 1100')
+        shell(server, 'systemctl restart l2tp-mss.service')
+        shell(server, 'systemctl is-enabled l2tp-mss.service')
+        if shell(server, 'iptables -t mangle -S FORWARD').stdout.count('L2TP_PURE_MSS') != 1:
+            raise AssertionError('MSS jump duplicated')
+        rules = shell(server, 'iptables -t mangle -S L2TP_PURE_MSS').stdout
+        if rules.count('--set-mss 1100') != 2 or rules.count('--mss 1101:65535') != 2:
+            raise AssertionError('Unexpected MSS rules: ' + rules)
+        if shell(server, 'bash /src/l2tp2.sh mss 0', check=False).returncode == 0:
+            raise AssertionError('Invalid MSS option accepted')
         lacs = [('a', '118.107.221.61', 'fixed60'), ('b', '118.107.221.60', 'fixed60'),
                 ('c', '118.107.221.61', 'unbound'), ('d', '118.107.221.60', 'fixed61')]
         config = '[global]\nport = 1702\nforce userspace = yes\n'
@@ -213,6 +225,14 @@ def run(distro):
         if None in peers or len(peers) != 4 or len(set(peers)) != 4:
             raise AssertionError('Concurrent PPP client addresses are not unique: ' + repr(peers))
         report['checks'].append({'concurrent_peer_addresses_unique': True, 'peer_addresses': peers})
+        if sum(int(line.split()[0]) for line in shell(server, 'iptables -t mangle -nvL L2TP_PURE_MSS').stdout.splitlines()
+               if line.split() and line.split()[0].isdigit()) == 0:
+            raise AssertionError('Real tunneled TCP traffic did not hit MSS rules')
+        shell(server, 'bash /src/l2tp2.sh mss off')
+        if 'L2TP_PURE_MSS' in shell(server, 'iptables -t mangle -S FORWARD').stdout:
+            raise AssertionError('Disabled MSS left active jump')
+        shell(server, 'bash /src/l2tp2.sh mss 1100')
+        report['checks'].append({'optional_mss_1100_real_traffic': 'passed', 'disable_repeat_service_restart': 'passed'})
         report['checks'].append({'udp_range_9000_9001_9200_real_dial': 'passed',
                                  'range_service_restart_and_repeat': 'passed'})
         # The same account is already connected twice (a and b). Third login must be rejected.
@@ -248,6 +268,8 @@ def run(distro):
             raise AssertionError('Keep-accounts uninstall removed accounts')
         report['checks'].append({'real_systemd_install': 'passed', 'real_uninstall_keep_accounts': 'passed'})
         report['uninstall'] = removed.stdout
+        if shell(server, 'iptables -t mangle -S L2TP_PURE_MSS', check=False).returncode == 0:
+            raise AssertionError('Uninstall retained MSS chain')
         shell(server, 'ip -4 addr flush dev eth0 to 118.107.221.0/25')
         shell(server, 'bash /src/l2tp2.sh install --port 9000 --username natfixture --password fixture-password --count 1 --max-connections 1')
         shell(server, f"ss -H -ulnp | grep -F '{server_ip}:9000'")
