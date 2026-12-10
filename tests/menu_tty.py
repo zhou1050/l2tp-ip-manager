@@ -125,6 +125,16 @@ try:
     assert Path('/etc/ppp/chap-secrets').read_bytes() == before
     action('invalid')
     expect('无效选项')
+    action(20, [('输入 1100 开启，off 关闭，回车取消：', '1100')])
+    expect('已开启 PPP 双向 TCP MSS 上限 1100')
+    assert Path('/etc/l2tp-mss.conf').is_file()
+    action(20, [('输入 1100 开启，off 关闭，回车取消：', '999')])
+    expect('无效 MSS 设置')
+    assert Path('/etc/l2tp-mss.conf').is_file()
+    action(20, [('输入 1100 开启，off 关闭，回车取消：', '')])
+    action(20, [('输入 1100 开启，off 关闭，回车取消：', 'off')])
+    expect('已关闭 PPP TCP MSS 上限')
+    assert not Path('/etc/l2tp-mss.conf').exists()
     action(0)
     assert b'first-fixture' not in transcript and b'updated-fixture' not in transcript
     assert '非交互运行需要提供参数'.encode() not in transcript

@@ -64,6 +64,8 @@ Debian 12 的 6.1.0-54-cloud-amd64（Debian 6.1.190-1）缺少 PPP 模块时，�
 
 默认关闭。安装 L2TP 后，使用当前主分支脚本开启：
 
+交互操作可运行 bash sh.sh menu，选择 **20 TCP MSS 设置**，输入 1100 开启或 off 关闭，直接回车取消。菜单显示当前设置。
+
 ~~~bash
 set +o history; unset HISTFILE; bash sh.sh mss 1100
 ~~~

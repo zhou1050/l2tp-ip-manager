@@ -1437,7 +1437,7 @@ management_menu() {
     [[ -t 0 ]] || fail '交互菜单需要终端；非交互运行请使用明确子命令。'
     local choice action n
     while true; do
-        printf '\nL2TP 管理\n1 安装/重新配置\n2 查看账号\n3 增加账号\n4 修改账号/密码\n5 删除账号\n6 批量增加\n7 批量修改密码\n8 批量删除\n9 启用/禁用账号\n10 修改并发上限\n11 服务诊断\n12 查看日志\n13 更新入口出口映射\n14 卸载\n15 导入账号\n16 导出账号（不含密码）\n17 断开账号连接\n18 绑定账号出口 IP\n19 批量绑定出口 IP\n0 退出\n'
+        printf '\nL2TP 管理\n1 安装/重新配置\n2 查看账号\n3 增加账号\n4 修改账号/密码\n5 删除账号\n6 批量增加\n7 批量修改密码\n8 批量删除\n9 启用/禁用账号\n10 修改并发上限\n11 服务诊断\n12 查看日志\n13 更新入口出口映射\n14 卸载\n15 导入账号\n16 导出账号（不含密码）\n17 断开账号连接\n18 绑定账号出口 IP\n19 批量绑定出口 IP\n20 TCP MSS 设置（1100/关闭）\n0 退出\n'
         read -r -p '选择：' choice || return
         case $choice in
             0) return;;
@@ -1460,6 +1460,14 @@ management_menu() {
                 read -r -p '固定出口 IP：' n || return
                 if bash "${BASH_SOURCE[0]}" account bind --ip "$n"; then :; else warn '绑定未完成。'; fi
                 continue;;
+            20)
+                if [[ -f /etc/l2tp-mss.conf ]]; then echo '当前 MSS 设置：1100'; else echo '当前 MSS 设置：关闭'; fi
+                read -r -p '输入 1100 开启，off 关闭，回车取消：' n || return
+                [[ -n $n ]] || continue
+                case $n in
+                    1100|off) action="mss $n";;
+                    *) echo '无效 MSS 设置'; continue;;
+                esac;;
             19)
                 if batch_binding_menu; then :; else warn '操作未完成，请查看上方错误。'; fi
                 continue;;
