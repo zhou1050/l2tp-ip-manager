@@ -38,11 +38,21 @@ journalctl -u l2tp-sk5-aaa.service -n 50 --no-pager
 
 ## 部署 L2TP
 
-首次部署运行以下命令，按提示填写 UDP 端口、账号、密码、数量和并发上限。地址池可保留默认 192.168.18。
+首次部署可直接指定全部参数，以下命令下载当前主分支脚本并安装：
 
 ~~~bash
-set +o history; unset HISTFILE; curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.12.02-sk5/sh.sh -o sh.sh && bash sh.sh install
+set +o history; unset HISTFILE; curl -fL https://raw.githubusercontent.com/zhou1050/l2tp-ip-manager/main/sh.sh -o sh.sh && bash sh.sh install --port 9000 --username aaa --password '121010' --count 1 --max-connections 10 --ip-range 192.168.18
 ~~~
+
+上例创建一个账号 aaa，密码为示例值 121010，监听 UDP 9000，每账号最多同时连接 10 条，地址池为 192.168.18.0/24。请按需修改账号和密码。--count 是创建账号数量；改为 10 时创建 aaa1 至 aaa10。--max-connections 是每账号同时连接上限。
+
+需要 9000–9200 端口区间时，安装完成后执行：
+
+~~~bash
+set +o history; unset HISTFILE; bash sh.sh ports 9000-9200
+~~~
+
+云防火墙需放行所选 UDP 端口或完整区间。已有安装再次执行 install 会重建本脚本的 L2TP 账号。交互安装可运行 set +o history; unset HISTFILE; bash sh.sh install，再按提示填写参数。
 
 客户端使用服务器公网 IPv4 和配置的 UDP 端口。云平台映射公网地址到私网网卡时，脚本使用默认出口私网地址监听及 SNAT；最终公网出口由云平台映射决定。私网模式只选择一个本机入口。
 
