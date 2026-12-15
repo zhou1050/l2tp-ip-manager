@@ -60,6 +60,25 @@ Debian 缺少 PPP 模块时，脚本按运行内核完整版本和已安装内�
 
 ## 已安装 L2TP 的更新与管理
 
+### 内核变化与低资源服务器
+
+L2TP 入口启动前会由 l2tp-ppp.service 检查 PPP，已安装的模块可用时直接继续。Debian 缺少驱动时优先下载严格匹配的预编译包，缺包才使用同版本源码和头文件单任务、低优先级编译。服务启动最多等待 15 分钟。内核升级后的自动修复需要软件源仍提供匹配包及可用网络。
+
+Debian 13 指定云内核的编译及模块加载在 512 MiB 内存、1 CPU、无交换空间的限制下通过测试。该结果仅覆盖所测内核；资源更少、磁盘不足或其他内核版本仍可能失败。脚本不会自动创建交换空间或切换内核。Ubuntu/其他发行版的通用编译尚未覆盖。新内核不保证都存在预编译包。
+
+检查启动准备状态：
+
+~~~bash
+systemctl status l2tp-ppp.service --no-pager
+journalctl -u l2tp-ppp.service -n 60 --no-pager
+~~~
+
+已有安装下载新版后，运行下列命令应用启动检查，保留账号密码，现有拨号需重新连接：
+
+~~~bash
+set +o history; unset HISTFILE; curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/latest/download/sh.sh -o sh.sh && bash sh.sh egress
+~~~
+
 ### 可选 TCP MSS 上限
 
 默认关闭。安装 L2TP 后，使用当前主分支脚本开启：
