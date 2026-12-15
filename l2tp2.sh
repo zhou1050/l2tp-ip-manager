@@ -146,7 +146,7 @@ build_ppp_modules() (
     series=${BASH_REMATCH[1]}
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
-    apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends build-essential xz-utils \
+    apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends gcc make xz-utils \
         "linux-headers-$PPP_KERNEL=$PPP_DEBIAN_VERSION" \
         "linux-source-$series=$PPP_DEBIAN_VERSION"
     source=/usr/src/linux-source-$series.tar.xz
@@ -159,7 +159,7 @@ build_ppp_modules() (
         tar -xJf "$source" -C "$work" --strip-components=4 "linux-source-$series/drivers/net/slip/slhc.c"
         echo 'obj-m += slhc.o' >> "$work/Makefile"
     fi
-    make -C "$build" M="$work" modules
+    nice -n 10 make -j1 -C "$build" M="$work" modules
     local -a modules=(ppp_generic.ko ppp_async.ko)
     if [[ -f $work/slhc.ko ]]; then modules+=(slhc.ko); fi
     tar -czf "$1" -C "$work" "${modules[@]}"

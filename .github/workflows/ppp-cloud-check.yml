@@ -16,7 +16,7 @@ jobs:
       - name: Build and boot the Debian cloud kernel to verify module loading
         run: |
           mkdir dist
-          docker run --rm -v "$PWD:/repo" -w /repo debian:13-slim bash -euc '
+          docker run --rm --memory=512m --memory-swap=512m --cpus=1 -v "$PWD:/repo" -w /repo debian:13-slim bash -euc '
             export DEBIAN_FRONTEND=noninteractive
             apt-get update
             apt-get install -y --no-install-recommends busybox-static cpio kmod qemu-system-x86 linux-image-6.12.121+deb13-cloud-amd64
@@ -50,7 +50,7 @@ jobs:
           EOF
             chmod +x /tmp/guest/init
             (cd /tmp/guest && find . | cpio -o -H newc | gzip) > /tmp/guest.img
-            timeout 120 qemu-system-x86_64 -m 512 -nographic -no-reboot \
+            timeout 180 qemu-system-x86_64 -m 256 -nographic -no-reboot \
               -kernel "/boot/vmlinuz-$kernel" -initrd /tmp/guest.img -append "console=ttyS0 panic=-1" > /tmp/boot.log
             cat /tmp/boot.log
             grep -qx CLOUD_PPP_VERIFIED < <(tr -d "\r" </tmp/boot.log)
