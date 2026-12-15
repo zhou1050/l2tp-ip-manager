@@ -141,20 +141,22 @@ ppp_guidance() {
 }
 build_ppp_modules() (
     set -e
-    local work source build
+    local work source build series
+    [[ $PPP_KERNEL =~ ^([0-9]+\.[0-9]+) ]] || fail "无法识别内核源码系列。"
+    series=${BASH_REMATCH[1]}
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     apt-get install -y --no-install-recommends build-essential xz-utils \
         "linux-headers-$PPP_KERNEL=$PPP_DEBIAN_VERSION" \
-        "linux-source-6.1=$PPP_DEBIAN_VERSION"
-    source=/usr/src/linux-source-6.1.tar.xz
+        "linux-source-$series=$PPP_DEBIAN_VERSION"
+    source=/usr/src/linux-source-$series.tar.xz
     build=/lib/modules/$PPP_KERNEL/build
     tar -xJf "$source" -C "$work" --strip-components=4 \
-        linux-source-6.1/drivers/net/ppp/ppp_generic.c \
-        linux-source-6.1/drivers/net/ppp/ppp_async.c
+        "linux-source-$series/drivers/net/ppp/ppp_generic.c" \
+        "linux-source-$series/drivers/net/ppp/ppp_async.c"
     printf 'obj-m := ppp_generic.o ppp_async.o\n' > "$work/Makefile"
     if ! grep -qw slhc_init "$build/Module.symvers"; then
-        tar -xJf "$source" -C "$work" --strip-components=4 linux-source-6.1/drivers/net/slip/slhc.c
+        tar -xJf "$source" -C "$work" --strip-components=4 "linux-source-$series/drivers/net/slip/slhc.c"
         echo 'obj-m += slhc.o' >> "$work/Makefile"
     fi
     make -C "$build" M="$work" modules
@@ -164,9 +166,15 @@ build_ppp_modules() (
 )
 
 recover_ppp_modules() {
-    [[ $(uname -r) == "$PPP_KERNEL" ]] || return 1
-    grep -Fq "Debian $PPP_DEBIAN_VERSION " /proc/version || return 1
-    [[ $(dpkg --print-architecture) == amd64 ]] || return 1
+    local ID=''
+    source /etc/os-release
+    [[ $ID == debian ]] && command -v apt-get >/dev/null || return 1
+    PPP_KERNEL=$(uname -r)
+    PPP_DEBIAN_VERSION=$(dpkg-query -W -f='${Version}' "linux-image-$PPP_KERNEL" 2>/dev/null) || return 1
+    grep -Fq "Debian $PPP_DEBIAN_VERSION " /proc/version || {
+        warn '运行内核与已安装内核包版本不一致，无法安全构建匹配模块。'
+        return 1
+    }
     local work artifact url module vermagic
     local -a modules=(ppp_generic.ko ppp_async.ko)
     work=$(mktemp -d) || return 1
@@ -181,7 +189,7 @@ recover_ppp_modules() {
         echo '已下载并校验 PPP 模块。'
     else
         warn '无法下载或校验 PPP 发布包，尝试使用匹配的 Debian 软件包本地编译。'
-        if ! bash "${BASH_SOURCE[0]}" ppp-build "$work/$artifact"; then
+        if ! bash "${BASH_SOURCE[0]}" ppp-build "$work/$artifact" "$PPP_KERNEL" "$PPP_DEBIAN_VERSION"; then
             rm -rf -- "$work"
             return 1
         fi
@@ -1793,7 +1801,12 @@ case ${1:-install} in
     check|--check) diagnose;;
     kernel|--install-kernel) kernel_install;;
     ppp-build)
-        [[ $# == 2 && $2 == /* ]] || fail 'ppp-build 需要绝对输出路径。'
+        [[ ( $# == 2 || $# == 4 ) && $2 == /* ]] || fail 'ppp-build 需要绝对输出路径，可附加内核完整版本和 Debian 包版本。'
+        if [[ $# == 4 ]]; then
+            [[ $3 =~ ^[0-9][a-zA-Z0-9.+_-]*$ && $4 =~ ^[0-9][a-zA-Z0-9.+:~_-]*$ ]] || fail '版本格式错误。'
+            PPP_KERNEL=$3
+            PPP_DEBIAN_VERSION=$4
+        fi
         build_ppp_modules "$2"
         ;;
     menu) management_menu;;
