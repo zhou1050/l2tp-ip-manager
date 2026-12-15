@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
-SCRIPT_VERSION='2026.12.02-sk5'
+SCRIPT_VERSION='2026.12.15-ppp-auto'
 PPP_RELEASE='v2026.11.29-compat1'
 PPP_KERNEL='6.1.0-54-cloud-amd64'
 PPP_DEBIAN_VERSION='6.1.190-1'
@@ -146,7 +146,7 @@ build_ppp_modules() (
     series=${BASH_REMATCH[1]}
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
-    apt-get install -y --no-install-recommends build-essential xz-utils \
+    apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends build-essential xz-utils \
         "linux-headers-$PPP_KERNEL=$PPP_DEBIAN_VERSION" \
         "linux-source-$series=$PPP_DEBIAN_VERSION"
     source=/usr/src/linux-source-$series.tar.xz
@@ -748,6 +748,7 @@ PYPLAN
 }
 configure_endpoints() {
     local plan=$1 port=$2 ingress subnet local_ip pool
+    install_ppp_boot_recovery
     [[ -s $plan ]] || fail '入口 IP 规划为空，未配置服务。'
     mkdir -p /etc/xl2tpd/endpoints /etc/ppp/l2tp-endpoints
     cp -- "$plan" /etc/l2tp-endpoints.tsv
@@ -780,7 +781,8 @@ EOF
 Description=L2TP ingress and egress %i
 Wants=network-online.target
 Requires=l2tp-firewall.service
-After=network-online.target l2tp-firewall.service
+Requires=l2tp-ppp.service
+After=network-online.target l2tp-firewall.service l2tp-ppp.service
 PartOf=l2tp-endpoints.target
 
 [Service]
@@ -1410,6 +1412,8 @@ uninstall_l2tp() {
         [[ ! -d $directory ]] || rmdir -- "$directory" 2>/dev/null || true
     done
     if [[ -f /etc/xl2tpd/xl2tpd.conf ]] && grep -q '^pppoptfile = /etc/ppp/options.xl2tpd$' /etc/xl2tpd/xl2tpd.conf; then rm -f /etc/xl2tpd/xl2tpd.conf; fi
+    if systemctl cat l2tp-ppp.service >/dev/null 2>&1; then systemctl stop l2tp-ppp.service; fi
+    rm -f /etc/systemd/system/l2tp-ppp.service /usr/local/libexec/l2tp-ppp-manager.sh
     rm -f -- /etc/l2tp-pure.conf /etc/l2tp-endpoints.tsv /etc/ppp/options.xl2tpd /usr/local/libexec/l2tp-limit /usr/local/libexec/l2tp-egress /usr/local/libexec/l2tp-firewall /etc/systemd/system/l2tp-endpoint@.service /etc/systemd/system/l2tp-endpoints.target /etc/systemd/system/l2tp-firewall.service /etc/sysctl.d/90-l2tp-pure.conf /etc/tmpfiles.d/l2tp-ppp.conf
     systemctl daemon-reload
     logger -t l2tp-admin -- "event=uninstalled keep_accounts=$keep backup=$BACKUP"
@@ -1487,6 +1491,23 @@ management_menu() {
         if bash "${BASH_SOURCE[0]}" "${menu_args[@]}"; then :; else warn '操作未完成，请查看上方错误。'; fi
     done
 }
+install_ppp_boot_recovery() {
+    install -m 700 "${BASH_SOURCE[0]}" /usr/local/libexec/l2tp-ppp-manager.sh
+    cat > /etc/systemd/system/l2tp-ppp.service <<'PPPUNIT'
+[Unit]
+Description=Prepare PPP drivers for the running kernel
+Wants=network-online.target
+After=network-online.target systemd-modules-load.service
+Before=l2tp-endpoints.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /usr/local/libexec/l2tp-ppp-manager.sh ppp-prepare
+TimeoutStartSec=15min
+RemainAfterExit=yes
+PPPUNIT
+}
+
 set_l2tp_mss() {
     [[ $# == 1 && ( $1 == 1100 || $1 == off ) ]] || fail '用法：mss 1100 或 mss off'
     require_linux
@@ -1796,6 +1817,7 @@ case ${1:-install} in
     log) shift; show_logs "$@";;
     sk5) shift; install_sk5 "$@";;
     ports) shift; set_l2tp_ports "$@";;
+    ppp-prepare) ensure_ppp_device;;
     mss) shift; set_l2tp_mss "$@";;
     egress) migrate_egress;;
     check|--check) diagnose;;

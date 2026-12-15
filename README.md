@@ -9,14 +9,14 @@
 | SOCKS5 | 客户端填写代理 IP、端口、账号密码 | 放行所选 TCP 端口 |
 | L2TP | 客户端建立拨号连接 | 放行所选 UDP 端口，关闭客户端 IPsec |
 
-当前发布版为 [v2026.12.02-sk5](https://github.com/zhou1050/l2tp-ip-manager/releases/tag/v2026.12.02-sk5)。首次部署选择下面对应的一条命令。
+当前发布版为 [v2026.12.15-ppp-auto](https://github.com/zhou1050/l2tp-ip-manager/releases/tag/v2026.12.15-ppp-auto)。首次部署选择下面对应的一条命令。
 
 ## 部署 SOCKS5
 
 下面创建账号 aaa、密码 123，监听 TCP 11088。请按需修改参数。
 
 ~~~bash
-set +o history; unset HISTFILE; curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.12.02-sk5/sh.sh -o sh.sh && bash sh.sh sk5 user=aaa passwd=123 port=11088
+set +o history; unset HISTFILE; curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.12.15-ppp-auto/sh.sh -o sh.sh && bash sh.sh sk5 user=aaa passwd=123 port=11088
 ~~~
 
 客户端填写服务器公网 IPv4、11088 和账号密码。服务由 systemd 守护，开机自动启动、异常退出后自动重启。
@@ -41,7 +41,7 @@ journalctl -u l2tp-sk5-aaa.service -n 50 --no-pager
 首次部署可直接指定全部参数，以下命令下载当前主分支脚本并安装：
 
 ~~~bash
-set +o history; unset HISTFILE; curl -fL https://raw.githubusercontent.com/zhou1050/l2tp-ip-manager/main/sh.sh -o sh.sh && bash sh.sh install --port 9000 --username aaa --password '123' --count 1 --max-connections 10 --ip-range 192.168.18
+set +o history; unset HISTFILE; curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/latest/download/sh.sh -o sh.sh && bash sh.sh install --port 9000 --username aaa --password '123' --count 1 --max-connections 10 --ip-range 192.168.18
 ~~~
 
 上例创建一个账号 aaa，密码为示例值 123，监听 UDP 9000，每账号最多同时连接 10 条，地址池为 192.168.18.0/24。请按需修改账号和密码。--count 是创建账号数量；改为 10 时创建 aaa1 至 aaa10。--max-connections 是每账号同时连接上限。
@@ -83,7 +83,7 @@ set +o history; unset HISTFILE; bash sh.sh mss off
 已安装 L2TP 后，使用当前仓库脚本执行：
 
 ~~~bash
-set +o history; unset HISTFILE; curl -fL https://raw.githubusercontent.com/zhou1050/l2tp-ip-manager/main/sh.sh -o sh.sh && bash sh.sh ports 9000-9200
+set +o history; unset HISTFILE; curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/latest/download/sh.sh -o sh.sh && bash sh.sh ports 9000-9200
 ~~~
 
 区间起点必须等于当前 L2TP 监听端口。命令将区间流量转到该服务，保留账号和并发上限，并通过 systemd 开机加载。云防火墙需放行完整 UDP 区间。再次执行可调整区间；单端口可写 9000-9000。多个入口仍分别映射到各自地址。卸载 L2TP 时清理区间规则。

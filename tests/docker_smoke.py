@@ -58,6 +58,8 @@ def run(distro):
         # SOCKS5 must also install before any L2TP configuration exists.
         shell(server, 'bash /src/l2tp2.sh sk5 user=sk5fixture passwd=fixture-password port=11088')
         setup = shell(server, 'bash /src/tests/linux_setup.sh')
+        shell(server, 'systemctl is-active l2tp-ppp.service')
+        shell(server, 'systemctl restart l2tp-ppp.service')
         shell(server, "grep -qx ppp_generic /etc/modules-load.d/l2tp-ppp.conf; grep -qx ppp_async /etc/modules-load.d/l2tp-ppp.conf")
         report['setup'] = setup.stdout
         report['interactive_menu'] = shell(server, 'python3 /src/tests/menu_tty.py /src/l2tp2.sh').stdout
