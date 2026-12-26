@@ -38,21 +38,24 @@ journalctl -u l2tp-sk5-aaa.service -n 50 --no-pager
 
 ## 部署 L2TP
 
-首次部署可直接指定全部参数，以下命令下载当前主分支脚本并安装：
+首次部署可直接指定全部参数，以下命令临时下载最新发布版脚本并安装：
 
 ~~~bash
-set +o history; unset HISTFILE; curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/latest/download/sh.sh -o sh.sh && bash sh.sh install --port 9000 --username aaa --password '123' --count 1 --max-connections 10 --ip-range 192.168.18
+set +o history; unset HISTFILE; (f=$(mktemp) && trap 'rm -f -- "$f"' EXIT && curl -fsSL https://github.com/zhou1050/l2tp-ip-manager/releases/latest/download/sh.sh -o "$f" && bash "$f" install --port 9000 --username aaa --password '123' --count 1 --max-connections 10 --ip-range 192.168.18)
 ~~~
+
+命令退出时自动删除临时下载文件，当前目录不会新增 sh.sh。安装器会将脚本复制到 /usr/local/libexec/l2tp-ppp-manager.sh，供开机恢复 PPP 使用。服务配置、账号和备份也会保留。
+
 
 上例创建一个账号 aaa，密码为示例值 123，监听 UDP 9000，每账号最多同时连接 10 条，地址池为 192.168.18.0/24。请按需修改账号和密码。--count 是创建账号数量；改为 10 时创建 aaa1 至 aaa10。--max-connections 是每账号同时连接上限。
 
 需要 9000–9200 端口区间时，安装完成后执行：
 
 ~~~bash
-set +o history; unset HISTFILE; bash sh.sh ports 9000-9200
+set +o history; unset HISTFILE; (f=$(mktemp) && trap 'rm -f -- "$f"' EXIT && curl -fsSL https://github.com/zhou1050/l2tp-ip-manager/releases/latest/download/sh.sh -o "$f" && bash "$f" ports 9000-9200)
 ~~~
 
-云防火墙需放行所选 UDP 端口或完整区间。已有安装再次执行 install 会重建本脚本的 L2TP 账号。交互安装可运行 set +o history; unset HISTFILE; bash sh.sh install，再按提示填写参数。
+云防火墙需放行所选 UDP 端口或完整区间。已有安装再次执行 install 会重建本脚本的 L2TP 账号。交互安装可去掉 install 后面的参数，再按提示填写。
 
 客户端使用服务器公网 IPv4 和配置的 UDP 端口。云平台映射公网地址到私网网卡时，脚本使用默认出口私网地址监听及 SNAT；最终公网出口由云平台映射决定。私网模式只选择一个本机入口。
 
@@ -81,7 +84,7 @@ set +o history; unset HISTFILE; curl -fL https://github.com/zhou1050/l2tp-ip-man
 
 ### 可选 TCP MSS 上限
 
-默认关闭。安装 L2TP 后，使用当前主分支脚本开启：
+默认关闭。安装 L2TP 后，使用最新发布版脚本开启：
 
 交互操作可运行 bash sh.sh menu，选择 **20 TCP MSS 设置**，输入 1100 开启或 off 关闭，直接回车取消。菜单显示当前设置。
 
