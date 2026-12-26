@@ -157,6 +157,7 @@ source "ROOT/installer.sh"
 export PATH=BIN:$PATH
 # Windows cannot verify Linux modes; services and iptables are deliberately mocked.
 chmod() { :; }
+install() { cp "$3" "$4"; }
 flock() { :; }
 conntrack() { return 1; }
 logger() { printf '%s\n' "$*" >> "ROOT/events.log"; }

@@ -273,7 +273,7 @@ def run(distro):
         if shell(server, 'iptables -t mangle -S L2TP_PURE_MSS', check=False).returncode == 0:
             raise AssertionError('Uninstall retained MSS chain')
         shell(server, 'ip -4 addr flush dev eth0 to 118.107.221.0/25')
-        shell(server, 'bash /src/l2tp2.sh install --port 9000 --username natfixture --password fixture-password --count 1 --max-connections 1')
+        shell(server, 'bash /src/l2tp2.sh install --port 9000 --ip-range 172.27.41 --username natfixture --password fixture-password --count 1 --max-connections 1')
         shell(server, f"ss -H -ulnp | grep -F '{server_ip}:9000'")
         before = interfaces()
         shell(client, "printf 'c nat\\n' > /run/l2tp-client/control")
@@ -289,6 +289,7 @@ def run(distro):
         actual = shell(client, f'curl --fail --silent --max-time 8 --interface {interface} http://{observer_ip}:18080/').stdout.strip()
         if actual != server_ip:
             raise AssertionError(f'Private IPv4 SNAT expected {server_ip}, observed {actual}')
+        shell(server, "ip -4 addr show | grep -F '172.27.41.1 peer 172.27.41.2/'")
         report['checks'].append({'private_ipv4_listener_and_snat': 'passed', 'observed_egress': actual})
         report['result'] = 'passed'
     except Exception as e:
