@@ -16,7 +16,7 @@
 下面创建账号 aaa、密码 123，监听 TCP 11088。请按需修改参数。
 
 ~~~bash
-set +o history; unset HISTFILE; curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/download/v2026.12.15-ppp-auto/sh.sh -o sh.sh && bash sh.sh sk5 user=aaa passwd=123 port=11088
+set +o history; unset HISTFILE; (f=$(mktemp) && trap 'rm -f -- "$f"' EXIT && curl -fsSL https://github.com/zhou1050/l2tp-ip-manager/releases/latest/download/sh.sh -o "$f" && bash "$f" sk5 user=aaa passwd=123 port=11088)
 ~~~
 
 客户端填写服务器公网 IPv4、11088 和账号密码。服务由 systemd 守护，开机自动启动、异常退出后自动重启。
@@ -79,7 +79,7 @@ journalctl -u l2tp-ppp.service -n 60 --no-pager
 已有安装下载新版后，运行下列命令应用启动检查，保留账号密码，现有拨号需重新连接：
 
 ~~~bash
-set +o history; unset HISTFILE; curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/latest/download/sh.sh -o sh.sh && bash sh.sh egress
+set +o history; unset HISTFILE; (f=$(mktemp) && trap 'rm -f -- "$f"' EXIT && curl -fsSL https://github.com/zhou1050/l2tp-ip-manager/releases/latest/download/sh.sh -o "$f" && bash "$f" egress)
 ~~~
 
 ### 可选 TCP MSS 上限
@@ -105,7 +105,7 @@ set +o history; unset HISTFILE; bash sh.sh mss off
 已安装 L2TP 后，使用当前仓库脚本执行：
 
 ~~~bash
-set +o history; unset HISTFILE; curl -fL https://github.com/zhou1050/l2tp-ip-manager/releases/latest/download/sh.sh -o sh.sh && bash sh.sh ports 9000-9200
+set +o history; unset HISTFILE; (f=$(mktemp) && trap 'rm -f -- "$f"' EXIT && curl -fsSL https://github.com/zhou1050/l2tp-ip-manager/releases/latest/download/sh.sh -o "$f" && bash "$f" ports 9000-9200)
 ~~~
 
 区间起点必须等于当前 L2TP 监听端口。命令将区间流量转到该服务，保留账号和并发上限，并通过 systemd 开机加载。云防火墙需放行完整 UDP 区间。再次执行可调整区间；单端口可写 9000-9000。多个入口仍分别映射到各自地址。卸载 L2TP 时清理区间规则。
